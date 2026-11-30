@@ -464,6 +464,24 @@
       "prs": [
         5475
       ]
+    },
+    {
+      "id": "c-preprocessor-parse",
+      "title": "C extraction: valid unnamed bit-fields and preprocessing patterns trigger parse errors",
+      "issue": 5648,
+      "reported_by": "miroslavdraxal-lgtm",
+      "prs": [
+        5657
+      ]
+    },
+    {
+      "id": "cpp-export-decl-macro",
+      "title": "[Bug]: C++: an export macro in front of a function or variable declaration is a syntax error, and on a definition it becomes a phantom node",
+      "issue": 5550,
+      "prs": [
+        5558
+      ],
+      "reported_by": "z103cb"
     }
   ],
   "prs": {
@@ -3061,6 +3079,101 @@
           "after": "external `ref_` node",
           "covered_by": "test_missing_import_stays_external"
         }
+      ]
+    },
+    "5657": {
+      "summary": "A C file whose `#ifdef` lines break the parser no longer loses functions or reports false syntax errors.",
+      "why": "tree-sitter-c parses `#ifdef`/`#else`/`#define` lines as if they were code, but in real C the preprocessor removes them first. A conditional inside a parameter list made `f()` and its calls vanish from the graph. Other valid patterns (enum members or initializer items behind `#ifdef`, unnamed bit-fields) set parse errors, and one triggered the syntax-error warning.",
+      "what": "When a `.c`/`.h` file has parse errors, `extract_c` reads it again from a view where directive lines, later conditional branches and unnamed bit-fields are replaced with spaces. Newlines are kept, so every line and column is unchanged. That result is used only if it keeps every node and edge the normal parse found.",
+      "helps": "Anyone indexing C or firmware code that uses `#ifdef` inside functions, enums or initializers: functions stop disappearing and the false warning goes away.",
+      "diagram": "flowchart LR\n  subgraph Before\n    B1[\"void f( #ifdef ... #else ... #endif )\"] --> B2[\"parse error\"] --> B3[\"f() missing\"]\n  end\n  subgraph After\n    A1[\"same file\"] --> A2[\"parse error\"] --> A3[\"first-branch view: directives blanked\"] --> A4{\"keeps every node and edge?\"}\n    A4 -->|yes| A5[\"f() at L1, f calls helper\"]\n    A4 -->|no| A6[\"normal result, unchanged\"]\n  end",
+      "before": "params.c nodes: helper(), params.c\nno calls edge, syntax-error warning",
+      "after": "params.c nodes: f(), helper(), params.c\nf() -> helper() [calls], no parse errors",
+      "limits": [
+        "Only the first branch of each conditional is checked; configurations are not enumerated and no macro is evaluated.",
+        "All or nothing per file: if the view would lose any node or edge, the normal parse is kept.",
+        "Unnamed bit-fields are recognised only with built-in integer types, not `uint8_t : 3;`.",
+        "C++ is untouched; it has its own conditional recovery.",
+        "`_AST_CACHE_SCHEMA` goes from 60 to 61, so cached extractions re-run once after upgrade."
+      ],
+      "tests": [
+        "test_issue_patterns_parse_without_errors",
+        "test_conditional_parameter_list_keeps_function_and_call",
+        "test_view_never_drops_a_symbol_from_a_later_branch",
+        "test_includes_and_clean_files_untouched"
+      ],
+      "cases": [
+        {
+          "case": "conditional parameter list",
+          "correct": "`f()` with its call",
+          "before": "`f()` missing, warning",
+          "after": "`f()` at L1, calls `helper()`",
+          "covered_by": "test_conditional_parameter_list_keeps_function_and_call"
+        },
+        {
+          "case": "enum member with leading comma behind `#ifdef`",
+          "correct": "no error",
+          "before": "multi-line error, warning",
+          "after": "clean",
+          "covered_by": "test_issue_patterns_parse_without_errors"
+        },
+        {
+          "case": "`#define` between enum members",
+          "correct": "no error",
+          "before": "parse error",
+          "after": "clean",
+          "covered_by": "test_issue_patterns_parse_without_errors"
+        },
+        {
+          "case": "initializer items behind `#ifdef`",
+          "correct": "no error",
+          "before": "parse error",
+          "after": "clean",
+          "covered_by": "test_issue_patterns_parse_without_errors"
+        },
+        {
+          "case": "conditional `else if` / `if` header",
+          "correct": "no error",
+          "before": "parse error",
+          "after": "clean",
+          "covered_by": "test_issue_patterns_parse_without_errors"
+        },
+        {
+          "case": "unnamed bit-fields",
+          "correct": "no error",
+          "before": "`MISSING field_identifier`",
+          "after": "clean",
+          "covered_by": "test_issue_patterns_parse_without_errors"
+        },
+        {
+          "case": "function only under `#else`",
+          "correct": "kept",
+          "before": "kept",
+          "after": "kept (view rejected)",
+          "covered_by": "test_view_never_drops_a_symbol_from_a_later_branch"
+        }
+      ]
+    },
+    "5558": {
+      "summary": "An export macro in front of a C++ function or variable declaration no longer causes a syntax error or a phantom node.",
+      "why": "`MYLIB_EXPORT uint64_t compute(int x);` has no grammar rule in tree-sitter-cpp, so the macro is read as the type and `uint64_t` becomes an ERROR. A prototype reported a false syntax error, and a definition gained a phantom `MYLIB_EXPORT` node.",
+      "what": "`_normalize_cpp_export_macros` now also replaces with spaces an ALL-CAPS name ending in `EXPORT` or `_API` that is followed by another identifier. Offsets stay the same. `#define` lines and a name right after `class`/`struct`/`union`/`enum` are left alone.",
+      "helps": "Anyone indexing a C++ library with export macros: prototypes stop reporting syntax errors and definitions stop gaining a fake type node.",
+      "diagram": "flowchart LR\n  subgraph Before\n    B1[\"MYLIB_EXPORT uint64_t compute(int)\"] --> B2[\"type: MYLIB_EXPORT, ERROR: uint64_t\"] --> B3[\"syntax error / phantom node\"]\n  end\n  subgraph After\n    A1[\"same line\"] --> A2[\"macro replaced with spaces\"] --> A3[\"uint64_t compute(int)\"]\n  end",
+      "before": "a.hpp: had syntax errors, 1 node\nb.cpp: 4 nodes (incl. MYLIB_EXPORT)",
+      "after": "a.hpp: no warning, 1 node\nb.cpp: 3 nodes",
+      "limits": [
+        "Only names ending in `EXPORT` or `_API`; `FOO_DLL` or `FOO_PUBLIC` are not covered.",
+        "A real type named like `FOO_API` before a variable would be blanked.",
+        "`.h` files go to the C extractor, so the same line in a `.h` still reports the error.",
+        "Prototypes without a body still produce no symbols.",
+        "Paren macros (`__declspec(dllexport)`, `__attribute__((...))`) stay unsupported.",
+        "`_AST_CACHE_SCHEMA` goes from 57 to 58, so cached extractions re-run once after upgrade."
+      ],
+      "tests": [
+        "test_cpp_export_macro_on_declaration_is_not_a_syntax_error",
+        "test_cpp_export_macro_on_definition_adds_no_phantom_node",
+        "test_cpp_export_decl_macro_keeps_offsets_and_defines"
       ]
     }
   },
