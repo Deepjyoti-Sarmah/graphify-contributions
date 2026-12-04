@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A Rust hang I caused, fixed in Python · Graphify #5710</title>
+  <meta name="description" content="My own fix made graphify hang on big Rust repos. One index, in Python, took a 1,000-file crate from 19.5 s to 1.5 s with identical output.">
+  <meta property="og:title" content="A Rust hang I caused, fixed in Python">
+  <meta property="og:description" content="Each use line scanned every node, so work grew as files × nodes. One path index made it files + nodes: 19.5 s → 1.5 s.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://deepjyoti-sarmah.github.io/graphify-contributions/rust-hang-5710.html">
+  <meta property="og:image" content="https://deepjyoti-sarmah.github.io/graphify-contributions/img/5710-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://deepjyoti-sarmah.github.io/graphify-contributions/img/5710-card.png">
+  <script>
+    (function () {
+      var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      try { var s = JSON.parse(localStorage.getItem('contrib:theme')); if (s === 'dark' || s === 'light') dark = s === 'dark'; } catch (e) {}
+      document.documentElement.classList.toggle('dark', dark);
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    /* Same tokens as index.html. Colour only carries meaning: before (red), after (green), links (blue). */
+    :root { --canvas: 251 251 250; --surface: 255 255 255; --subtle: 244 243 240; --ink: 47 52 55; --muted: 105 104 99; --line: 232 231 228; --accent: 31 108 159; --bad: 159 47 45; --good: 52 101 56; --badbg: 253 235 236; --goodbg: 237 243 236; color-scheme: light; }
+    .dark { --canvas: 25 25 25; --surface: 32 32 32; --subtle: 40 40 40; --ink: 230 230 228; --muted: 158 157 153; --line: 52 52 52; --accent: 140 200 242; --bad: 242 181 179; --good: 169 211 172; --badbg: 70 35 35; --goodbg: 35 55 37; color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html { font-size: 106.25%; }
+    body { margin: 0; background: rgb(var(--canvas)); color: rgb(var(--ink)); font: 400 1rem/1.65 Geist, ui-sans-serif, system-ui, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+    a { color: rgb(var(--accent)); text-underline-offset: 3px; text-decoration-color: rgb(var(--accent) / .35); }
+    a:hover { text-decoration-color: rgb(var(--accent)); }
+    :focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 4px; }
+    h1 { font-size: 2rem; line-height: 1.2; font-weight: 600; margin: 12px 0 12px; text-wrap: balance; }
+    h2 { font-size: 1.25rem; font-weight: 600; margin: 48px 0 8px; padding-top: 24px; border-top: 1px solid rgb(var(--line)); }
+    p, li { text-wrap: pretty; }
+    .muted { color: rgb(var(--muted)); }
+    .small { font-size: .875rem; }
+    code { font: .84em "Geist Mono", ui-monospace, monospace; background: rgb(var(--subtle)); border: 1px solid rgb(var(--line)); border-radius: 4px; padding: .05em .3em; overflow-wrap: anywhere; }
+    pre { background: rgb(var(--subtle)); border: 1px solid rgb(var(--line)); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font: .8125rem/1.6 "Geist Mono", ui-monospace, monospace; margin: 12px 0; }
+    pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+    .add { color: rgb(var(--good)); } .del { color: rgb(var(--bad)); }
+    .top { display: flex; justify-content: space-between; gap: 12px; font-size: .875rem; }
+    .result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin: 20px 0 4px; font-size: 2.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .result .was { color: rgb(var(--bad)); text-decoration: line-through; text-decoration-thickness: 2px; }
+    .result .now { color: rgb(var(--good)); }
+    .card { background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); border-radius: 8px; padding: 16px 20px; margin: 16px 0; }
+    .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
+    .compare > div { border: 1px solid rgb(var(--line)); border-radius: 8px; padding: 14px 16px; background: rgb(var(--surface)); }
+    .compare h3 { margin: 0 0 8px; font-size: .875rem; font-weight: 600; }
+    .compare .b h3 { color: rgb(var(--bad)); } .compare .a h3 { color: rgb(var(--good)); }
+    .box { border: 1px solid rgb(var(--line)); border-radius: 6px; padding: 8px 10px; font-size: .875rem; }
+    .box + .box, .box .box { margin-top: 8px; }
+    .box.hot { background: rgb(var(--badbg)); border-color: rgb(var(--bad) / .4); }
+    .box.cool { background: rgb(var(--goodbg)); border-color: rgb(var(--good) / .4); }
+    .bars { display: grid; gap: 8px; margin: 12px 0; }
+    .bar { display: grid; grid-template-columns: 6.5rem 1fr 3.5rem; gap: 12px; align-items: center; font-size: .875rem; font-variant-numeric: tabular-nums; }
+    .bar .track { height: 14px; background: rgb(var(--subtle)); border-radius: 3px; overflow: hidden; }
+    .bar .fill { height: 100%; border-radius: 3px; }
+    .bar .v { text-align: right; white-space: nowrap; }
+    .fill.bad { background: rgb(var(--bad)); } .fill.good { background: rgb(var(--good)); }
+    table { width: 100%; border-collapse: collapse; font-size: .9375rem; margin: 12px 0; }
+    th, td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid rgb(var(--line)); }
+    th { font-weight: 600; font-size: .8125rem; color: rgb(var(--muted)); }
+    td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    tr.win td { font-weight: 600; }
+    ol.steps { padding-left: 1.25em; } ol.steps li { margin-bottom: 12px; }
+    dl { display: grid; grid-template-columns: 8rem 1fr; gap: 6px 16px; margin: 12px 0; }
+    dt { font-weight: 600; } dd { margin: 0; }
+    img.share { width: 100%; border: 1px solid rgb(var(--line)); border-radius: 8px; }
+    nav.toc { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .875rem; margin: 24px 0 0; }
+    button { font: inherit; font-size: .875rem; background: rgb(var(--surface)); color: rgb(var(--ink)); border: 1px solid rgb(var(--line)); border-radius: 6px; padding: 4px 10px; cursor: pointer; transition: background-color .15s ease; }
+    button:hover { background: rgb(var(--subtle)); }
+    @media (max-width: 640px) {
+      h1 { font-size: 1.6rem; } .result { font-size: 1.75rem; }
+      .compare { grid-template-columns: 1fr; } dl { grid-template-columns: 1fr; } dd { margin-bottom: 8px; }
+      table.stack thead { display: none; } table.stack tr { display: block; padding: 8px 0; border-bottom: 1px solid rgb(var(--line)); }
+      table.stack td { display: block; border: 0; padding: 2px 0; text-align: left; }
+      table.stack td::before { content: attr(data-l) ": "; color: rgb(var(--muted)); font-size: .8125rem; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <a href="./">← All contributions</a>
+    <button id="theme" type="button">Theme</button>
+  </div>
+
+  <p class="muted small" style="margin-top:28px">Graphify · issue <a href="https://github.com/Graphify-Labs/graphify/issues/5710">#5710</a> · PR <a href="https://github.com/Graphify-Labs/graphify/pull/5711">#5711</a> · December 2026</p>
+  <h1>My own fix made graphify hang on big Rust repos. I fixed it in Python, with one index.</h1>
+  <div class="result"><span class="was">19.5 s</span><span class="muted">→</span><span class="now">1.5 s</span></div>
+  <p class="muted">A generated 1,000-file Rust crate. The output graph is identical to before.</p>
+
+  <div class="compare" aria-label="Before and after">
+    <div class="b">
+      <h3>Before: a loop inside a loop</h3>
+      <div class="box">for each <code>use</code> line (about one per file)
+        <div class="box hot">for every node in the graph:<br>build its path, maybe ask the disk, compare</div>
+      </div>
+    </div>
+    <div class="a">
+      <h3>After: build once, then look up</h3>
+      <div class="box">once: file every node under its path</div>
+      <div class="box">for each <code>use</code> line
+        <div class="box cool">look up <code>index[path]</code></div>
+      </div>
+    </div>
+  </div>
+
+  <nav class="toc" aria-label="Sections">
+    <a href="#context">Context</a><a href="#mine">Did I cause it?</a><a href="#why">Why it was slow</a><a href="#found">How I found it</a><a href="#fixes">Four fixes</a><a href="#python">Why not Rust</a><a href="#trade">Gained and lost</a><a href="#diff">Diff</a>
+  </nav>
+
+  <h2 id="context">What graphify does, and what broke</h2>
+  <p>graphify reads a codebase and builds a map. Files, functions and structs become nodes. "This file uses that module" becomes an edge between them.</p>
+  <p>It works in two stages. Stage one reads each file on its own, in parallel. Stage two connects the pieces: when <code>a.rs</code> says <code>use crate::b</code>, which node is <code>b</code>?</p>
+  <p>A user ran <code>graphify update . --force</code> on a Rust repo of about 2,350 files. On 0.9.120 it took 32 seconds. On 0.9.121 it never finished: one CPU at 100%, no output, and stack dumps sitting in <code>realpath</code>.</p>
+
+  <h2 id="mine">Yes, I caused it</h2>
+  <p>Earlier I fixed <a href="https://github.com/Graphify-Labs/graphify/issues/5398">#5398</a> with PR #5400. A Rust line like <code>use crate::net::http;</code> names a module, and in Rust a module is a file, <code>net/http.rs</code>. That file's node is labelled <code>http.rs</code>, so graphify's usual "match by name" rule found nothing and the edge went nowhere.</p>
+  <p>My fix taught graphify to find the file by its path. It shipped in 0.9.121. But each lookup walked every node in the graph, and commit <code>2f6e4b6b</code> ran it for plain <code>use crate::x;</code> lines, which almost every Rust file has.</p>
+  <p>Tests passed because test crates are small. A cost that grows with repo size doesn't show up in a ten-file crate.</p>
+
+  <h2 id="why">Why it was slow: two counts multiplied</h2>
+  <dl>
+    <dt>Lookups</dt><dd>One per <code>use</code> line. Grows with the number of files.</dd>
+    <dt>Each lookup</dt><dd>Walks every node, about 12 per file. Also grows with the number of files.</dd>
+    <dt>Total</dt><dd>files × nodes. Double the repo and the work goes up four times.</dd>
+  </dl>
+  <p>Measured on generated crates, on the release with the bug:</p>
+  <div class="bars" id="grow"></div>
+  <p class="muted small">The reporter's graph had 28,800 nodes, far past the 400-file case.</p>
+
+  <h2 id="found">How I found it</h2>
+  <p>I checked every guess with a tool before acting on it.</p>
+  <ol class="steps">
+    <li><strong>Reproduce.</strong> Generated crates of 100, 200 and 400 files took 5 s, 12 s and 48 s. The time grows with the square of the size.</li>
+    <li><strong>Find the commit.</strong> <code>git log -S</code> on the new code pointed to <code>2f6e4b6b</code>, first released in 0.9.121. At 400 files, 0.9.120 took 3.7 s and 0.9.121 took 52 s. My first timings were wrong: the virtualenv imported graphify from another checkout, so every version ran the same code. I added a check to every script that the right copy was loaded.</li>
+    <li><strong>Test each guess.</strong> The profiler showed the path check ran exactly lookups × nodes times: 970 × 301 = 291,970. pdb showed <code>use super::{self}</code> called <code>realpath</code> on every node, which matched the reporter's stack. Re-parsing, clustering and other languages were ruled out.</li>
+    <li><strong>Shrink it.</strong> One <code>use</code> line in a crate with K unrelated modules cost 2K+5 checks, or 4K+16 <code>realpath</code> calls. On 0.9.120 it cost 1.</li>
+    <li><strong>Write tests that count.</strong> Timing tests flake. The tests wrap the node list in a list that counts how often it is walked: 13 walks at 5 files, 83 at 40. A fix must make those equal.</li>
+  </ol>
+
+  <h2 id="fixes">Four fixes, measured</h2>
+  <p>During stage two the code only changes where edges point. It never adds or removes a node. So "which nodes sit at this path?" has one answer for the whole run, and it can be computed once.</p>
+  <p>I wrote four versions and ran each on a crate where every <code>use</code> names a different module:</p>
+  <table class="stack">
+    <thead><tr><th>Fix</th><th>Idea</th><th>2,000 files</th><th>Grows like</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Fix">S1</td><td data-l="Idea">Remember each <code>realpath</code> result</td><td data-l="2,000 files" class="n">no gain</td><td data-l="Grows like">files × nodes</td></tr>
+      <tr><td data-l="Fix">S2</td><td data-l="Idea">Remember each lookup's answer</td><td data-l="2,000 files" class="n">71.6 s</td><td data-l="Grows like">files × nodes</td></tr>
+      <tr><td data-l="Fix">S4</td><td data-l="Idea">Do cheap string checks first</td><td data-l="2,000 files" class="n">9.7 s</td><td data-l="Grows like">still curving up</td></tr>
+      <tr class="win"><td data-l="Fix">S3</td><td data-l="Idea">Build a path → nodes index once</td><td data-l="2,000 files" class="n">3.1 s</td><td data-l="Grows like">files + nodes</td></tr>
+    </tbody>
+  </table>
+  <p>S2 nearly fooled me. My first test crate asked about the same module ten times, so remembering answers looked fast. When every line names a different module, nothing repeats and S2 scans everything again. I added tests for that case so a fix like S2 can't pass.</p>
+  <p>All four produced the same edges as before. Only S3 stayed linear, so S3 is the PR.</p>
+
+  <h2 id="python">Why not rewrite the slow part in Rust?</h2>
+  <p>Rewriting hot paths in Rust is a common fix for slow Python. Here it would have made each step faster and left the number of steps alone: still files × nodes. The repo size where it hangs would move up, and the curve would keep its shape.</p>
+  <p>The index changes the number of steps from files × nodes to files + nodes. That took 41 added and 17 removed lines of Python, with no new language, build step or binary wheel in the project.</p>
+  <p>After the fix, doubling the files doubles the time:</p>
+  <div class="bars" id="scale"></div>
+
+  <h2 id="trade">What I did, and what it gained and cost</h2>
+  <table class="stack">
+    <thead><tr><th>For</th><th>I did</th><th>Gained</th><th>Lost</th></tr></thead>
+    <tbody>
+      <tr><td data-l="For">The hang</td><td data-l="I did">Filed every node under its path once, then looked up</td><td data-l="Gained">19.5 s → 1.5 s at 1,000 files; linear growth</td><td data-l="Lost">One dictionary in memory, about one entry per node</td></tr>
+      <tr><td data-l="For">Same output</td><td data-l="I did">Kept the original checks, in the original node order</td><td data-l="Gained">Edges identical to before on five crates</td><td data-l="Lost">Nothing measured</td></tr>
+      <tr><td data-l="For">Flaky speed tests</td><td data-l="I did">Counted walks over the node list, not seconds</td><td data-l="Gained">9 tests that fail on the old code every run</td><td data-l="Lost">The tests don't report seconds</td></tr>
+      <tr><td data-l="For">Staying in Python</td><td data-l="I did">Changed the algorithm, not the language</td><td data-l="Gained">No new toolchain for contributors</td><td data-l="Lost">Each single step is no faster</td></tr>
+    </tbody>
+  </table>
+  <p class="muted small">Not yet tested on the reporter's own repo or on Windows. The PR is open and waiting for review.</p>
+
+  <h2 id="diff">The diff</h2>
+  <p>In <code>graphify/extract.py</code>, inside <code>_rewire_unique_stub_nodes</code>:</p>
+<pre><code><span class="add">+    # nodes never change here, so build the index once (#5710)
++    nodes_by_path = None
++
++    def _nodes_at(*paths):
++        nonlocal nodes_by_path
++        if nodes_by_path is None:                      # built on first use
++            nodes_by_path = {}
++            for position, node in enumerate(nodes):
++                nodes_by_path.setdefault(
++                    _source_path(node.get("source_file")), []).append((position, node))
++        hits = [h for p in dict.fromkeys(paths) for h in nodes_by_path.get(p, ())]
++        return [node for _, node in sorted(hits, key=lambda h: h[0])]  # original order</span>
+
+     def _module_file_nodes(directory, module):
+<span class="del">-        return [node for node in nodes if ...]                  # every node</span>
+<span class="add">+        return [node for node in _nodes_at(*expected) if ...]   # same checks, 2 paths</span>
+
+<span class="del">-    libs = [ ...scan every node for lib.rs... ]                 # every call</span>
+<span class="add">+    libs = libs_by_crate[crate]                                 # scanned once per crate</span></code></pre>
+  <p>The path resolver also remembers each resolved path, so a file is resolved once per run instead of once per lookup. A repo with no Rust module <code>use</code> lines never builds the index.</p>
+  <p><a href="https://github.com/Graphify-Labs/graphify/pull/5711/files">Full diff on GitHub</a></p>
+</main>
+<script>
+  (function () {
+    function bars(id, rows, max) {
+      document.getElementById(id).innerHTML = rows.map(function (r) {
+        return '<div class="bar"><span>' + r[0] + '</span><div class="track"><div class="fill ' + r[2] + '" style="width:' + Math.max(2, r[1] / max * 100) + '%"></div></div><span class="v">' + r[1] + ' s</span></div>';
+      }).join('');
+    }
+    bars('grow', [['100 files', 5, 'bad'], ['200 files', 12, 'bad'], ['400 files', 48, 'bad']], 48);
+    bars('scale', [['500 files', 0.8, 'good'], ['1,000 files', 1.5, 'good'], ['2,000 files', 3.1, 'good']], 48);
+    document.getElementById('theme').addEventListener('click', function () {
+      var dark = document.documentElement.classList.toggle('dark');
+      try { localStorage.setItem('contrib:theme', JSON.stringify(dark ? 'dark' : 'light')); } catch (e) {}
+    });
+  })();
+</script>
+</body>
+</html>
