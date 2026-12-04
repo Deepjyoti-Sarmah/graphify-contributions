@@ -558,7 +558,7 @@ function GitHubDescription({ body }) {
   return html`<div class="md max-w-[72ch] break-words text-ink" dangerouslySetInnerHTML=${{ __html: safe }} />`;
 }
 
-function MetaBar({ pr, title, details, group, onOpenPr }) {
+function MetaBar({ pr, title, details, group, onOpenPr, writeup }) {
   const others = group ? group.prs.filter((n) => n !== pr.number) : [];
   const items = [];
   if (title.issue) items.push(html`<span>Issue <a class="link" href=${ISSUE_URL(title.issue)} target="_blank" rel="noopener noreferrer">#${title.issue}</a></span>`);
@@ -578,6 +578,7 @@ function MetaBar({ pr, title, details, group, onOpenPr }) {
         ${items.map((it, i) => html`<${Fragment} key=${i}><span aria-hidden="true" class="text-line">/</span>${it}</${Fragment}>`)}
       </div>
       <div class="flex shrink-0 items-center gap-4 text-sm">
+        ${writeup ? html`<a class="link font-medium" href=${writeup}>Read the full story</a>` : null}
         <${ExternalLink} href=${`${pr.url}/files`}>Files changed</${ExternalLink}>
         <${ExternalLink} href=${pr.url}>Open on GitHub</${ExternalLink}>
       </div>
@@ -600,7 +601,7 @@ function Detail({ row, title, group, onOpenPr }) {
   const hasWriteUp = Boolean(entry && entry.why);
   return html`
     <div class="panel space-y-10">
-      <${MetaBar} pr=${pr} title=${title} details=${details} group=${group} onOpenPr=${onOpenPr} />
+      <${MetaBar} pr=${pr} title=${title} details=${details} group=${group} onOpenPr=${onOpenPr} writeup=${entry && entry.writeup} />
       ${entry && entry.landed ? html`<${LandedNote} landed=${entry.landed} />` : null}
       ${hasWriteUp ? html`
         <${BeforeAfter} before=${entry.before} after=${entry.after} />

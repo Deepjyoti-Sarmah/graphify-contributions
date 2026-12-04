@@ -94,7 +94,7 @@
     <button id="theme" type="button">Theme</button>
   </div>
 
-  <p class="muted small" style="margin-top:28px">Graphify · issue <a href="https://github.com/Graphify-Labs/graphify/issues/5710">#5710</a> · PR <a href="https://github.com/Graphify-Labs/graphify/pull/5711">#5711</a> · December 2026</p>
+  <p class="muted small" style="margin-top:28px">Graphify · issue <a href="https://github.com/Graphify-Labs/graphify/issues/5710">#5710</a> · PR <a href="https://github.com/Graphify-Labs/graphify/pull/5711">#5711</a> · landed in 0.9.126 · December 2026</p>
   <h1>My own fix made graphify hang on big Rust repos. I fixed it in Python, with one index.</h1>
   <div class="result"><span class="was">19.5 s</span><span class="muted">→</span><span class="now">1.5 s</span></div>
   <p class="muted">A generated 1,000-file Rust crate. The output graph is identical to before.</p>
@@ -229,7 +229,7 @@
     </tbody>
   </table>
   <p>The full test suite has the same 129 failures with and without the fix. They already happen on the base branch in my environment. The 9 new tests pass.</p>
-  <p class="muted small">Not yet tested on the reporter's own repo or on Windows. The PR is open and waiting for review.</p>
+  <p class="muted small">Landed in graphify 0.9.126 as commit <a href="https://github.com/Graphify-Labs/graphify/commit/d046816c">d046816c</a>. Not tested on the reporter's own repo or on Windows.</p>
 
   <h2 id="diff">The diff</h2>
   <p>In <code>graphify/extract.py</code>, inside <code>_rewire_unique_stub_nodes</code>:</p>

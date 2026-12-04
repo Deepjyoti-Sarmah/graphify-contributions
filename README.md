@@ -43,6 +43,8 @@ Write only facts you can point to. The page shows the text as given.
 
 ## Landed PRs
 
+`writeup` (optional) is a relative link to a long-form page in this repo, such as `rust-hang-5710.html`. The PR panel shows it as "Read the full story" next to the GitHub links.
+
 Use `landed` when the maintainer applied a PR's commits by hand and closed the PR without merging it.
 GitHub then shows the PR as closed, which would wrongly suggest it was rejected.
 
