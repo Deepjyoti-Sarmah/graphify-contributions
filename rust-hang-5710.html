@@ -69,6 +69,11 @@
     ol.steps { padding-left: 1.25em; } ol.steps li { margin-bottom: 12px; }
     dl { display: grid; grid-template-columns: 8rem 1fr; gap: 6px 16px; margin: 12px 0; }
     dt { font-weight: 600; } dd { margin: 0; }
+    figure.dg { margin: 16px 0; background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); border-radius: 8px; padding: 16px; overflow-x: auto; }
+    figure.dg svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    figure.dg figcaption { font-size: .8125rem; color: rgb(var(--muted)); margin-top: 10px; }
+    .mmd { display: none; }
+    @media (max-width: 640px) { figure.dg svg { max-width: none; min-width: 560px; } }
     img.share { width: 100%; border: 1px solid rgb(var(--line)); border-radius: 8px; }
     nav.toc { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .875rem; margin: 24px 0 0; }
     button { font: inherit; font-size: .875rem; background: rgb(var(--surface)); color: rgb(var(--ink)); border: 1px solid rgb(var(--line)); border-radius: 6px; padding: 4px 10px; cursor: pointer; transition: background-color .15s ease; }
@@ -94,75 +99,123 @@
   <div class="result"><span class="was">19.5 s</span><span class="muted">→</span><span class="now">1.5 s</span></div>
   <p class="muted">A generated 1,000-file Rust crate. The output graph is identical to before.</p>
 
-  <div class="compare" aria-label="Before and after">
-    <div class="b">
-      <h3>Before: a loop inside a loop</h3>
-      <div class="box">for each <code>use</code> line (about one per file)
-        <div class="box hot">for every node in the graph:<br>build its path, maybe ask the disk, compare</div>
-      </div>
-    </div>
-    <div class="a">
-      <h3>After: build once, then look up</h3>
-      <div class="box">once: file every node under its path</div>
-      <div class="box">for each <code>use</code> line
-        <div class="box cool">look up <code>index[path]</code></div>
-      </div>
-    </div>
-  </div>
-
   <nav class="toc" aria-label="Sections">
-    <a href="#context">Context</a><a href="#mine">Did I cause it?</a><a href="#why">Why it was slow</a><a href="#found">How I found it</a><a href="#fixes">Four fixes</a><a href="#python">Why not Rust</a><a href="#trade">Gained and lost</a><a href="#diff">Diff</a>
+    <a href="#context">What graphify does</a><a href="#need">Why a lookup exists</a><a href="#mine">Did I cause it?</a><a href="#why">Why it was slow</a><a href="#found">How I found it</a><a href="#fixes">Four fixes</a><a href="#change">What changed</a><a href="#python">Why not Rust</a><a href="#trade">Gained and lost</a><a href="#diff">Diff</a>
   </nav>
 
-  <h2 id="context">What graphify does, and what broke</h2>
-  <p>graphify reads a codebase and builds a map. Files, functions and structs become nodes. "This file uses that module" becomes an edge between them.</p>
-  <p>It works in two stages. Stage one reads each file on its own, in parallel. Stage two connects the pieces: when <code>a.rs</code> says <code>use crate::b</code>, which node is <code>b</code>?</p>
-  <p>A user ran <code>graphify update . --force</code> on a Rust repo of about 2,350 files. On 0.9.120 it took 32 seconds. On 0.9.121 it never finished: one CPU at 100%, no output, and stack dumps sitting in <code>realpath</code>.</p>
+  <h2 id="context">What graphify does</h2>
+  <p>graphify reads a codebase and builds a map of it. Every file, function and struct becomes a <strong>node</strong>. Every relationship, like "this file uses that module", becomes an <strong>edge</strong> between two nodes.</p>
+  <p>It builds the map in two stages. Stage one reads each file on its own, so it can run in parallel. A file can't see its neighbours, so when <code>a.rs</code> says <code>use crate::b</code>, stage one only writes down a placeholder for "something called <code>b</code>". Stage two goes through those placeholders and points each one at the real node.</p>
+  <figure class="dg"><pre class="mmd">flowchart LR
+  A["Your code&lt;br/&gt;(files)"] --> B["Stage 1&lt;br/&gt;read each file alone"]
+  B --> C["Pieces with placeholders&lt;br/&gt;a.rs uses ‹b›"]
+  C --> D["Stage 2&lt;br/&gt;connect placeholders&lt;br/&gt;to real nodes"]:::bad
+  D --> E["The map"]</pre><figcaption>The hang happened in stage 2, the step that connects the pieces.</figcaption></figure>
+  <p>A user ran <code>graphify update . --force</code> on a Rust repo of about 2,350 files. On 0.9.120 it took 32 seconds. On 0.9.121 it never finished: one CPU at 100%, no output, and stack dumps sitting in <code>realpath</code>, the function that asks the operating system where a file really lives.</p>
+
+  <h2 id="need">Why stage two needs to look up files by path</h2>
+  <p>Most placeholders are easy. If <code>a.rs</code> calls <code>parse()</code>, stage two finds the node labelled <code>parse</code>.</p>
+  <p>Rust modules break that rule. In Rust, a module is a file: <code>use crate::net::http;</code> means "the file <code>src/net/http.rs</code>" (or <code>src/net/http/mod.rs</code>). The node for that file is labelled <code>http.rs</code>, not <code>http</code>, so a name match finds nothing and the edge points nowhere.</p>
+  <figure class="dg"><pre class="mmd">flowchart TD
+  U["use crate::net::http;"] --> N["Is there a node&lt;br/&gt;labelled 'http'?"]
+  N -- "no: the file is labelled 'http.rs'" --> X["Edge points nowhere"]:::bad
+  U --> P["Turn the module path into a file path&lt;br/&gt;src/net/http.rs"]
+  P --> Q["Which node lives&lt;br/&gt;at that path?"]
+  Q --> Y["Edge points at http.rs"]:::good</pre><figcaption>The name match fails, so graphify has to find the file by its path. That path lookup is where the cost came from.</figcaption></figure>
 
   <h2 id="mine">Yes, I caused it</h2>
-  <p>Earlier I fixed <a href="https://github.com/Graphify-Labs/graphify/issues/5398">#5398</a> with PR #5400. A Rust line like <code>use crate::net::http;</code> names a module, and in Rust a module is a file, <code>net/http.rs</code>. That file's node is labelled <code>http.rs</code>, so graphify's usual "match by name" rule found nothing and the edge went nowhere.</p>
-  <p>My fix taught graphify to find the file by its path. It shipped in 0.9.121. But each lookup walked every node in the graph, and commit <code>2f6e4b6b</code> ran it for plain <code>use crate::x;</code> lines, which almost every Rust file has.</p>
-  <p>Tests passed because test crates are small. A cost that grows with repo size doesn't show up in a ten-file crate.</p>
+  <p>I added that path lookup in PR #5400, to fix issue <a href="https://github.com/Graphify-Labs/graphify/issues/5398">#5398</a>. It shipped in 0.9.121. It gave correct answers, but it answered the question "which node lives at this path?" by walking through every node in the graph and comparing paths.</p>
+  <p>At first only rare forms like <code>use crate::x::{self}</code> did this. Commit <code>2f6e4b6b</code> extended it to plain <code>use crate::x;</code>, which almost every Rust file has.</p>
+  <p>My tests passed because test crates have ten files, and a cost that grows with repo size doesn't show up at ten files.</p>
 
   <h2 id="why">Why it was slow: two counts multiplied</h2>
+  <p>Follow what happens for one repo, one <code>use</code> line at a time:</p>
+  <figure class="dg"><pre class="mmd">sequenceDiagram
+  participant S as Stage 2
+  participant L as Path lookup
+  participant N as Every node in the graph
+  loop for each use line (about one per file)
+    S->>L: which node lives at src/b.rs?
+    loop for every node (about 12 per file)
+      L->>N: what is your path?
+      N-->>L: build Path, maybe ask the disk
+    end
+    L-->>S: b.rs
+  end</pre><figcaption>Before: the inner loop walks the whole graph, and it runs once per use line.</figcaption></figure>
   <dl>
-    <dt>Lookups</dt><dd>One per <code>use</code> line. Grows with the number of files.</dd>
-    <dt>Each lookup</dt><dd>Walks every node, about 12 per file. Also grows with the number of files.</dd>
-    <dt>Total</dt><dd>files × nodes. Double the repo and the work goes up four times.</dd>
+    <dt>Lookups</dt><dd>One per <code>use</code> line. More files, more lookups.</dd>
+    <dt>Each lookup</dt><dd>Walks every node, about 12 per file. More files, longer walks.</dd>
+    <dt>Total</dt><dd>files × nodes. Double the repo, and both counts double, so the work goes up four times.</dd>
   </dl>
   <p>Measured on generated crates, on the release with the bug:</p>
   <div class="bars" id="grow"></div>
   <p class="muted small">The reporter's graph had 28,800 nodes, far past the 400-file case.</p>
 
   <h2 id="found">How I found it</h2>
-  <p>I checked every guess with a tool before acting on it.</p>
+  <p>I checked each guess with a tool before acting on it. Each step answered one question, and the answer decided the next step.</p>
+  <figure class="dg"><pre class="mmd">flowchart TD
+  R["1. Reproduce&lt;br/&gt;generated crates, 100 / 200 / 400 files"] -->|"5 s, 12 s, 48 s: grows with size²"| B["2. Find the commit&lt;br/&gt;git log -S, time each release"]
+  B -->|"2f6e4b6b, first in 0.9.121"| P["3. Test each guess&lt;br/&gt;profiler + pdb"]
+  P -->|"path check runs lookups × nodes times"| M["4. Shrink it&lt;br/&gt;one use line + K modules"]
+  M -->|"cost 2K+5, was 1"| T["5. Tests that count&lt;br/&gt;walks over the node list"]
+  T -->|"13 walks at 5 files, 83 at 40"| F["6. Try four fixes&lt;br/&gt;same tests, same crates"]</pre></figure>
   <ol class="steps">
-    <li><strong>Reproduce.</strong> Generated crates of 100, 200 and 400 files took 5 s, 12 s and 48 s. The time grows with the square of the size.</li>
-    <li><strong>Find the commit.</strong> <code>git log -S</code> on the new code pointed to <code>2f6e4b6b</code>, first released in 0.9.121. At 400 files, 0.9.120 took 3.7 s and 0.9.121 took 52 s. My first timings were wrong: the virtualenv imported graphify from another checkout, so every version ran the same code. I added a check to every script that the right copy was loaded.</li>
-    <li><strong>Test each guess.</strong> The profiler showed the path check ran exactly lookups × nodes times: 970 × 301 = 291,970. pdb showed <code>use super::{self}</code> called <code>realpath</code> on every node, which matched the reporter's stack. Re-parsing, clustering and other languages were ruled out.</li>
-    <li><strong>Shrink it.</strong> One <code>use</code> line in a crate with K unrelated modules cost 2K+5 checks, or 4K+16 <code>realpath</code> calls. On 0.9.120 it cost 1.</li>
-    <li><strong>Write tests that count.</strong> Timing tests flake. The tests wrap the node list in a list that counts how often it is walked: 13 walks at 5 files, 83 at 40. A fix must make those equal.</li>
+    <li><strong>Reproduce.</strong> A fix for a bug I can't trigger can't be checked. Generated crates of 100, 200 and 400 files took 5 s, 12 s and 48 s.</li>
+    <li><strong>Find the commit.</strong> <code>git log -S</code> on the new code pointed to <code>2f6e4b6b</code>. At 400 files, 0.9.120 took 3.7 s and 0.9.121 took 52 s. My first timings were wrong: the virtualenv imported graphify from another checkout, so every version ran the same code. After that, every script checked it had loaded the right copy.</li>
+    <li><strong>Test each guess.</strong> The profiler showed the path check ran exactly lookups × nodes times: 970 × 301 = 291,970. pdb showed <code>use super::{self}</code> called <code>realpath</code> on every node, which matched the reporter's stack dump. Re-parsing, clustering and other languages were ruled out.</li>
+    <li><strong>Shrink it.</strong> One <code>use</code> line in a crate with K unrelated modules cost 2K+5 checks (4K+16 <code>realpath</code> calls for <code>use super::{self}</code>). On 0.9.120 it cost 1.</li>
+    <li><strong>Write tests that count.</strong> Timing tests pass on a fast machine and fail on a slow one. These tests wrap the node list in a list that counts how often it is walked. A fix must give the same count at 5 files and at 40.</li>
   </ol>
 
   <h2 id="fixes">Four fixes, measured</h2>
-  <p>During stage two the code only changes where edges point. It never adds or removes a node. So "which nodes sit at this path?" has one answer for the whole run, and it can be computed once.</p>
+  <p>The fix rests on one fact I checked in the code. During stage two, graphify only changes where edges point. It never adds or removes a node. So the question "which nodes live at this path?" has the same answer for the whole run. It doesn't need to be asked again for every line.</p>
   <p>I wrote four versions and ran each on a crate where every <code>use</code> names a different module:</p>
-  <table class="stack">
-    <thead><tr><th>Fix</th><th>Idea</th><th>2,000 files</th><th>Grows like</th></tr></thead>
-    <tbody>
-      <tr><td data-l="Fix">S1</td><td data-l="Idea">Remember each <code>realpath</code> result</td><td data-l="2,000 files" class="n">no gain</td><td data-l="Grows like">files × nodes</td></tr>
-      <tr><td data-l="Fix">S2</td><td data-l="Idea">Remember each lookup's answer</td><td data-l="2,000 files" class="n">71.6 s</td><td data-l="Grows like">files × nodes</td></tr>
-      <tr><td data-l="Fix">S4</td><td data-l="Idea">Do cheap string checks first</td><td data-l="2,000 files" class="n">9.7 s</td><td data-l="Grows like">still curving up</td></tr>
-      <tr class="win"><td data-l="Fix">S3</td><td data-l="Idea">Build a path → nodes index once</td><td data-l="2,000 files" class="n">3.1 s</td><td data-l="Grows like">files + nodes</td></tr>
-    </tbody>
-  </table>
-  <p>S2 nearly fooled me. My first test crate asked about the same module ten times, so remembering answers looked fast. When every line names a different module, nothing repeats and S2 scans everything again. I added tests for that case so a fix like S2 can't pass.</p>
+  <figure class="dg"><pre class="mmd">flowchart LR
+  Q["The answer can't change during stage 2.&lt;br/&gt;How do we stop recomputing it?"]
+  Q --> S1["S1: remember each realpath result"]:::bad
+  Q --> S2["S2: remember each lookup's answer"]:::bad
+  Q --> S4["S4: cheap string checks first"]:::bad
+  Q --> S3["S3: build a path → nodes index once"]:::good
+  S1 --> r1["no gain: building paths was the cost"]
+  S2 --> r2["71.6 s at 2,000 files:&lt;br/&gt;every line asks a new question"]
+  S4 --> r4["9.7 s, still curving up"]
+  S3 --> r3["3.1 s, grows in a straight line"]</pre></figure>
+  <p>S2 nearly fooled me. My first test crate asked about the same module ten times, so remembering answers looked fast. When every line names a different module, nothing repeats and S2 walks the whole graph each time. I added tests for that case so a fix like S2 can't pass.</p>
   <p>All four produced the same edges as before. Only S3 stayed linear, so S3 is the PR.</p>
 
+  <h2 id="change">What the fix changes</h2>
+  <p>The first lookup walks the nodes once and files each one under its path, like an index at the back of a book. Every later lookup goes straight to the page.</p>
+  <figure class="dg"><pre class="mmd">sequenceDiagram
+  participant S as Stage 2
+  participant L as Path lookup
+  participant I as Index (path → nodes)
+  participant N as Every node in the graph
+  Note over L,N: once, on the first lookup
+  L->>N: walk every node once
+  N-->>I: file each node under its path
+  loop for each use line
+    S->>L: which node lives at src/b.rs?
+    L->>I: index[src/b.rs]
+    I-->>L: b.rs
+    L-->>S: b.rs (same checks as before)
+  end</pre><figcaption>After: one walk over the graph, then one dictionary lookup per use line.</figcaption></figure>
+  <p>Three things keep the output identical:</p>
+  <ul>
+    <li><strong>Same candidates.</strong> The index returns exactly the nodes the old walk would have matched by path.</li>
+    <li><strong>Same rules.</strong> The original checks still run on those candidates.</li>
+    <li><strong>Same order.</strong> Nodes come back in their original order, so "exactly one match, use it" behaves the same.</li>
+  </ul>
+  <p>I compared the edges with the previous release on five generated crates, and they were identical.</p>
+
   <h2 id="python">Why not rewrite the slow part in Rust?</h2>
-  <p>Rewriting hot paths in Rust is a common fix for slow Python. Here it would have made each step faster and left the number of steps alone: still files × nodes. The repo size where it hangs would move up, and the curve would keep its shape.</p>
-  <p>The index changes the number of steps from files × nodes to files + nodes. That took 41 added and 17 removed lines of Python, with no new language, build step or binary wheel in the project.</p>
-  <p>After the fix, doubling the files doubles the time:</p>
+  <p>Rewriting slow Python in Rust is a common fix. It helps when each step is slow. Here the steps were cheap, but there were too many of them.</p>
+  <figure class="dg"><pre class="mmd">flowchart LR
+  P["files × nodes steps"] --> R["Rewrite in Rust:&lt;br/&gt;each step faster"]:::same
+  R --> R2["still files × nodes steps&lt;br/&gt;a bigger repo still hangs"]:::bad
+  P --> I["Add an index:&lt;br/&gt;fewer steps"]:::same
+  I --> I2["files + nodes steps&lt;br/&gt;double the repo, double the time"]:::good</pre></figure>
+  <p>A faster language divides the time by a fixed amount, but the curve keeps its shape, so the hang just starts at a bigger repo. The index changes the shape. It took 41 added and 17 removed lines of Python, with no new language, build step or compiled wheel in the project.</p>
+  <p>After the fix, on the same scale as the chart above:</p>
   <div class="bars" id="scale"></div>
 
   <h2 id="trade">What I did, and what it gained and cost</h2>
@@ -171,10 +224,11 @@
     <tbody>
       <tr><td data-l="For">The hang</td><td data-l="I did">Filed every node under its path once, then looked up</td><td data-l="Gained">19.5 s → 1.5 s at 1,000 files; linear growth</td><td data-l="Lost">One dictionary in memory, about one entry per node</td></tr>
       <tr><td data-l="For">Same output</td><td data-l="I did">Kept the original checks, in the original node order</td><td data-l="Gained">Edges identical to before on five crates</td><td data-l="Lost">Nothing measured</td></tr>
-      <tr><td data-l="For">Flaky speed tests</td><td data-l="I did">Counted walks over the node list, not seconds</td><td data-l="Gained">9 tests that fail on the old code every run</td><td data-l="Lost">The tests don't report seconds</td></tr>
+      <tr><td data-l="For">Flaky speed tests</td><td data-l="I did">Counted walks over the node list, not seconds</td><td data-l="Gained">9 tests; 8 fail on the old code every run</td><td data-l="Lost">The tests don't report seconds</td></tr>
       <tr><td data-l="For">Staying in Python</td><td data-l="I did">Changed the algorithm, not the language</td><td data-l="Gained">No new toolchain for contributors</td><td data-l="Lost">Each single step is no faster</td></tr>
     </tbody>
   </table>
+  <p>The full test suite has the same 129 failures with and without the fix. They already happen on the base branch in my environment. The 9 new tests pass.</p>
   <p class="muted small">Not yet tested on the reporter's own repo or on Windows. The PR is open and waiting for review.</p>
 
   <h2 id="diff">The diff</h2>
@@ -201,18 +255,47 @@
   <p>The path resolver also remembers each resolved path, so a file is resolved once per run instead of once per lookup. A repo with no Rust module <code>use</code> lines never builds the index.</p>
   <p><a href="https://github.com/Graphify-Labs/graphify/pull/5711/files">Full diff on GitHub</a></p>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
 <script>
   (function () {
     function bars(id, rows, max) {
       document.getElementById(id).innerHTML = rows.map(function (r) {
-        return '<div class="bar"><span>' + r[0] + '</span><div class="track"><div class="fill ' + r[2] + '" style="width:' + Math.max(2, r[1] / max * 100) + '%"></div></div><span class="v">' + r[1] + ' s</span></div>';
+        return '<div class="bar"><span>' + r[0] + '</span><div class="track"><div class="fill ' + r[2] + '" style="width:' + Math.max(1, r[1] / max * 100) + '%"></div></div><span class="v">' + r[1] + ' s</span></div>';
       }).join('');
     }
     bars('grow', [['100 files', 5, 'bad'], ['200 files', 12, 'bad'], ['400 files', 48, 'bad']], 48);
     bars('scale', [['500 files', 0.8, 'good'], ['1,000 files', 1.5, 'good'], ['2,000 files', 3.1, 'good']], 48);
+
+    // Same theme values as app.js, so diagrams match the main page.
+    var VARS = {
+      light: { fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif', fontSize: '15px', background: '#FFFFFF', primaryColor: '#F4F3F0', primaryBorderColor: '#D6D5D1', primaryTextColor: '#2F3437', secondaryColor: '#F4F3F0', tertiaryColor: '#FFFFFF', lineColor: '#A3A29E', textColor: '#2F3437', edgeLabelBackground: '#FFFFFF', actorBkg: '#F4F3F0', actorBorder: '#D6D5D1', actorTextColor: '#2F3437', actorLineColor: '#DAD9D5', signalColor: '#69686A', signalTextColor: '#2F3437', labelBoxBkgColor: '#F4F3F0', labelTextColor: '#2F3437', noteBkgColor: '#FBF3DB', noteBorderColor: '#EAD9A6', noteTextColor: '#5C4300' },
+      dark: { fontFamily: 'Geist, ui-sans-serif, system-ui, sans-serif', fontSize: '15px', background: '#202020', primaryColor: '#2A2A2A', primaryBorderColor: '#454545', primaryTextColor: '#E6E6E4', secondaryColor: '#2A2A2A', tertiaryColor: '#202020', lineColor: '#7D7C78', textColor: '#E6E6E4', edgeLabelBackground: '#202020', actorBkg: '#2A2A2A', actorBorder: '#454545', actorTextColor: '#E6E6E4', actorLineColor: '#3F3F3F', signalColor: '#A9A8A4', signalTextColor: '#E6E6E4', labelBoxBkgColor: '#2A2A2A', labelTextColor: '#E6E6E4', noteBkgColor: '#3A3320', noteBorderColor: '#5A4E2A', noteTextColor: '#EBDDB5' }
+    };
+    var CLASSES = {
+      light: ['classDef bad fill:#FDEBEC,stroke:#EBB9B7,color:#9F2F2D', 'classDef good fill:#EDF3EC,stroke:#BBD3B8,color:#346538', 'classDef same fill:#E1F3FE,stroke:#B5D9F0,color:#1F6C9F'],
+      dark: ['classDef bad fill:#3B2524,stroke:#6E3A38,color:#F2B5B3', 'classDef good fill:#22301F,stroke:#3F6141,color:#A9D3AC', 'classDef same fill:#1E2E3B,stroke:#35556E,color:#9CCEF0']
+    };
+    var figs = Array.prototype.slice.call(document.querySelectorAll('figure.dg'));
+    figs.forEach(function (f) { var pre = f.querySelector('pre.mmd'); f._src = pre.textContent; var out = document.createElement('div'); f.insertBefore(out, pre); f._out = out; });
+    var n = 0;
+    async function render() {
+      if (!window.mermaid) { figs.forEach(function (f) { f.querySelector('pre.mmd').style.display = 'block'; }); return; }
+      var mode = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: VARS[mode],
+        flowchart: { curve: 'basis', padding: 14, nodeSpacing: 32, rankSpacing: 40 },
+        sequence: { mirrorActors: false, messageMargin: 30, boxMargin: 10, noteMargin: 10, actorMargin: 50 } });
+      for (var i = 0; i < figs.length; i++) {
+        var src = figs[i]._src;
+        if (/^\s*flowchart/.test(src)) src += '\n' + CLASSES[mode].join('\n');
+        try { var r = await mermaid.render('dg' + (++n), src); figs[i]._out.innerHTML = r.svg; }
+        catch (e) { figs[i].querySelector('pre.mmd').style.display = 'block'; }
+      }
+    }
+    render();
     document.getElementById('theme').addEventListener('click', function () {
       var dark = document.documentElement.classList.toggle('dark');
       try { localStorage.setItem('contrib:theme', JSON.stringify(dark ? 'dark' : 'light')); } catch (e) {}
+      render();
     });
   })();
 </script>
