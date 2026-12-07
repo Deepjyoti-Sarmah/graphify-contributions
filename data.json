@@ -491,6 +491,15 @@
         5711
       ],
       "reported_by": "jorgemorenocode"
+    },
+    {
+      "id": "5867",
+      "title": "callers reports “rg agrees” when Windows paths contain drive letters",
+      "issue": 5867,
+      "prs": [
+        5874
+      ],
+      "reported_by": "sub4biz"
     }
   ],
   "prs": {
@@ -3256,6 +3265,78 @@
         ],
         "note": "Landed in 0.9.126. The maintainer squashed the fix and tests into one commit, authorship kept."
       }
+    },
+    "5874": {
+      "summary": "graphify callers checks the graph against ripgrep again on Windows, and on any path with a colon in it.",
+      "why": "callers runs rg for name( and prints any call site the graph missed, or rg agrees when there is none. rg prints path:line:text, and _run_rg split that at the first colon. On Windows every path starts with C:, so the line number became \\proj\\example.py, int() failed and every match was dropped. The check then said rg agrees without having checked anything.",
+      "what": "rg now runs with --null, which ends the path with a NUL byte instead of a colon. A file name can't contain NUL, so the path comes out exact. The rest is line:text, and a line number never has a colon in it.",
+      "helps": "Windows users of callers, who get the missed call sites rg finds instead of a false rg agrees. Also anyone on Linux or macOS whose path has a colon (a folder like a:b), and anyone with a file named like a:2, which was reported as file a, line 2.",
+      "diagram": "flowchart LR\n  subgraph Before\n    B1[\"C:\\proj\\x.py:2:target()\"] --> B2[\"split at the first colon\"] --> B3[\"line = \\proj\\x.py\"] --> B4[\"int() fails, match dropped\"]\n  end\n  subgraph After\n    A1[\"C:\\proj\\x.py NUL 2:target()\"] --> A2[\"split at NUL, then the first colon\"] --> A3[\"path, line 2, text\"]\n  end",
+      "before": "C:\\proj\\x.py:2:target()  -> []\nfolder a:b (real rg)     -> []\nfile /srv/a:2            -> /srv/a, line 2",
+      "after": "C:\\proj\\x.py:2:target()  -> C:/proj/x.py, 2\nfolder a:b (real rg)     -> example.py, 2\nfile /srv/a:2            -> /srv/a:2, line 2",
+      "limits": [
+        "Not run on real Windows: the drive-letter cases feed rg's --null output format through a fake subprocess.run; the colon-path cases run real rg on Linux.",
+        "Tested with ripgrep 15.2.0 only.",
+        "Most of _run_rg's time is Path.resolve() once per match; that cost was there before and is unchanged."
+      ],
+      "tests": [
+        "test_real_rg_hit_under_a_directory_with_a_colon",
+        "test_rg_hit_is_kept_with_its_own_path_and_line",
+        "test_real_rg_hit_under_a_colon_subdirectory_of_the_root",
+        "test_real_rg_keeps_colon_digits_in_the_matched_text",
+        "test_real_rg_plain_project_path_is_relative_to_root"
+      ],
+      "cases": [
+        {
+          "case": "Windows path C:\\proj\\example.py",
+          "correct": "hit kept",
+          "before": "dropped",
+          "after": "ok",
+          "covered_by": "test_rg_hit_is_kept_with_its_own_path_and_line"
+        },
+        {
+          "case": "Windows path C:/proj/example.py",
+          "correct": "hit kept",
+          "before": "dropped",
+          "after": "ok",
+          "covered_by": "test_rg_hit_is_kept_with_its_own_path_and_line"
+        },
+        {
+          "case": "project folder named a:b (real rg)",
+          "correct": "hit kept",
+          "before": "dropped",
+          "after": "ok",
+          "covered_by": "test_real_rg_hit_under_a_directory_with_a_colon"
+        },
+        {
+          "case": "colon in a subfolder, a:b/x.py (real rg)",
+          "correct": "hit kept, path a:b/x.py",
+          "before": "dropped",
+          "after": "ok",
+          "covered_by": "test_real_rg_hit_under_a_colon_subdirectory_of_the_root"
+        },
+        {
+          "case": "file named /srv/a:2",
+          "correct": "file /srv/a:2, line 2",
+          "before": "wrong: file /srv/a, line 2",
+          "after": "ok",
+          "covered_by": "test_rg_hit_is_kept_with_its_own_path_and_line"
+        },
+        {
+          "case": "code target(x[1:2:3])",
+          "correct": "text kept whole",
+          "before": "ok",
+          "after": "ok",
+          "covered_by": "test_real_rg_keeps_colon_digits_in_the_matched_text"
+        },
+        {
+          "case": "plain project, pkg/x.py",
+          "correct": "pkg/x.py, line 2",
+          "before": "ok",
+          "after": "ok",
+          "covered_by": "test_real_rg_plain_project_path_is_relative_to_root"
+        }
+      ]
     }
   },
   "issues": [
