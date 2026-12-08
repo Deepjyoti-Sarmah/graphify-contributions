@@ -519,6 +519,15 @@
         5935
       ],
       "reported_by": "manoj-bandara"
+    },
+    {
+      "id": "5956",
+      "title": "JS/TS: workspace package whose exports point into `.build/` resolves to ignored build output, so cross-package callers are missing",
+      "issue": 5956,
+      "prs": [
+        5957
+      ],
+      "reported_by": "miguelludert"
     }
   ],
   "prs": {
@@ -3501,6 +3510,88 @@
           "before": "indirect_call",
           "after": "indirect_call",
           "covered_by": "test_sibling_functions_const_does_not_hide_the_import"
+        }
+      ]
+    },
+    "5957": {
+      "summary": "A workspace package that builds into `.build/` (or `.dist/`, `.out/`) now links its importers to the source file, so `callers` finds cross-package uses again.",
+      "why": "In a pnpm workspace, a package's `exports` pointed at `./.build/src/index.js`. Graphify only knew `dist`, `build`, `target`, `out` and `dist-protected` as build folders, so it took the ignored built file as source. The import ended at a stub and `graphify callers foo` found nothing. Deleting `.build/` made it work, which is how the reporter spotted it.",
+      "what": "A dot-prefixed version of a known build folder name now counts as build output, so the existing fallback to `src/` applies. A second gap in the same code is fixed too: `dist/src/sub.js` mapped back to `src/src/sub`, so subpath imports like `@scope/lib-a/sub` stayed on the build file even with plain `dist`.",
+      "helps": "JS/TS monorepo users whose packages build into a hidden folder, or whose tsc output keeps the `src/` level. `callers`, `path` and `affected` see the cross-package uses.",
+      "diagram": "flowchart LR\n  subgraph Before\n    B1[\"import '@scope/lib-a'\"] --> B2[\"exports: .build/src/index.js\"] --> B3[\".build not a build dir\"] --> B4[\"stub: build/src/index\"]\n  end\n  subgraph After\n    A1[\"import '@scope/lib-a'\"] --> A2[\"exports: .build/src/index.js\"] --> A3[\".build = build output\"] --> A4[\"src/index.ts\"]\n  end",
+      "before": "packages_app_src_main imports_from packages_lib_a_build_src_index\n$ graphify callers foo\nrg found 1 call line(s) the graph has no edge for (graph-miss)",
+      "after": "packages_app_src_main_main calls packages_lib_a_src_index_foo\n$ graphify callers foo\npackages/app/src/main.ts:2  main()",
+      "limits": [
+        "An ignored build folder with another name (`lib/`, `esm/`) still resolves to the built file. Treating any gitignored file as build output covered it, but extraction went from 32 s to 103 s on a 6,000-import workspace, so it was not taken.",
+        "A repository that keeps real source in `.build/` or `.out/` now prefers `src/` when both exist.",
+        "No cache schema bump (following #4485), so cached edges change only when the importing file is re-extracted."
+      ],
+      "tests": [
+        "test_workspace_exports_into_build_output_resolve_to_source (10 cases in tests/test_js_import_resolution.py)"
+      ],
+      "cases": [
+        {
+          "case": "`.build/src/index.js` root export (the issue)",
+          "correct": "src/index.ts",
+          "before": ".build stub",
+          "after": "src/index.ts",
+          "covered_by": "issue_dot_build_root"
+        },
+        {
+          "case": "`.dist/index.js`, `.out/index.js` root export",
+          "correct": "src/index.ts",
+          "before": "build stub",
+          "after": "src/index.ts",
+          "covered_by": "dot_dist_root, dot_out_root"
+        },
+        {
+          "case": "`main` only, into `.build`",
+          "correct": "src/index.ts",
+          "before": ".build stub",
+          "after": "src/index.ts",
+          "covered_by": "dot_build_main_only"
+        },
+        {
+          "case": "`./sub` -> `.build/sub.js`",
+          "correct": "src/sub.ts",
+          "before": ".build stub",
+          "after": "src/sub.ts",
+          "covered_by": "dot_build_subpath_flat"
+        },
+        {
+          "case": "`./sub` -> `.build/src/sub.js`",
+          "correct": "src/sub.ts",
+          "before": ".build stub",
+          "after": "src/sub.ts",
+          "covered_by": "dot_build_subpath_nested_src"
+        },
+        {
+          "case": "`./sub` -> `dist/src/sub.js`",
+          "correct": "src/sub.ts",
+          "before": "dist stub",
+          "after": "src/sub.ts",
+          "covered_by": "dist_subpath_nested_src"
+        },
+        {
+          "case": "`.build/index.js` with no source",
+          "correct": ".build/index.js",
+          "before": ".build/index.js",
+          "after": ".build/index.js",
+          "covered_by": "guard_dot_build_only_no_source"
+        },
+        {
+          "case": "tracked `.generated/index.ts` export",
+          "correct": ".generated/index.ts",
+          "before": ".generated/index.ts",
+          "after": ".generated/index.ts",
+          "covered_by": "guard_tracked_dot_dir_is_source"
+        },
+        {
+          "case": "plain `dist/index.js` root export",
+          "correct": "src/index.ts",
+          "before": "src/index.ts",
+          "after": "src/index.ts",
+          "covered_by": "guard_plain_dist_root"
         }
       ]
     }
