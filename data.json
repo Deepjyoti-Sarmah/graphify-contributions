@@ -497,7 +497,8 @@
       "title": "callers reports “rg agrees” when Windows paths contain drive letters",
       "issue": 5867,
       "prs": [
-        5874
+        5874,
+        5919
       ],
       "reported_by": "sub4biz"
     },
@@ -3276,7 +3277,7 @@
       }
     },
     "5874": {
-      "summary": "graphify callers checks the graph against ripgrep again on Windows, and on any path with a colon in it.",
+      "summary": "Closed in favour of #5863, which landed the same rg --null fix in 0.9.128 (33a7db70) and also normalises the graph paths it compares against. graphify callers checks the graph against ripgrep again on Windows, and on any path with a colon in it.",
       "why": "callers runs rg for name( and prints any call site the graph missed, or rg agrees when there is none. rg prints path:line:text, and _run_rg split that at the first colon. On Windows every path starts with C:, so the line number became \\proj\\example.py, int() failed and every match was dropped. The check then said rg agrees without having checked anything.",
       "what": "rg now runs with --null, which ends the path with a NUL byte instead of a colon. A file name can't contain NUL, so the path comes out exact. The rest is line:text, and a line number never has a colon in it.",
       "helps": "Windows users of callers, who get the missed call sites rg finds instead of a false rg agrees. Also anyone on Linux or macOS whose path has a colon (a folder like a:b), and anyone with a file named like a:2, which was reported as file a, line 2.",
@@ -3284,6 +3285,7 @@
       "before": "C:\\proj\\x.py:2:target()  -> []\nfolder a:b (real rg)     -> []\nfile /srv/a:2            -> /srv/a, line 2",
       "after": "C:\\proj\\x.py:2:target()  -> C:/proj/x.py, 2\nfolder a:b (real rg)     -> example.py, 2\nfile /srv/a:2            -> /srv/a:2, line 2",
       "limits": [
+        "Not merged: the maintainer chose #5863, which rewrites the same _run_rg and also fails closed on malformed rg output. The extra path cases from this PR went into #5919.",
         "Not run on real Windows: the drive-letter cases feed rg's --null output format through a fake subprocess.run; the colon-path cases run real rg on Linux.",
         "Tested with ripgrep 15.2.0 only.",
         "Most of _run_rg's time is Path.resolve() once per match; that cost was there before and is unchanged."
@@ -3387,6 +3389,25 @@
           "after": "33 tests pass",
           "covered_by": "test_every_uv_install_pins_a_supported_python"
         }
+      ]
+    },
+    "5919": {
+      "summary": "Adds the rg path cases from #5874 on top of the landed #5863 fix. Tests only.",
+      "why": "#5863 fixed callers' rg cross-check with rg --null and was chosen over #5874. Its tests use a fake rg. The maintainer asked for #5874's extra path cases as a follow-up.",
+      "what": "Seven tests in tests/test_terse_rg_paths.py. Three run a fake rg: a forward-slash drive path, a colon in a directory name, and a name ending in :<digits>. Four run real rg: a directory with a colon, a colon subdirectory of the root, colon digits in the matched code, and a plain relative path. The two cases #5863 already covers are left out.",
+      "helps": "Maintainers: if _run_rg's parsing regresses, these catch it against rg's real output format, not a copy of it.",
+      "before": "terse.py before #5863:  5 failed, 2 passed",
+      "after": "v8 with #5863:          7 passed",
+      "limits": [
+        "The real-rg tests skip when rg is not installed.",
+        "Colon paths can't be created on Windows, so those two tests skip there."
+      ],
+      "tests": [
+        "test_rg_hit_is_kept_with_its_own_path_and_line",
+        "test_real_rg_hit_under_a_directory_with_a_colon",
+        "test_real_rg_hit_under_a_colon_subdirectory_of_the_root",
+        "test_real_rg_keeps_colon_digits_in_the_matched_text",
+        "test_real_rg_plain_project_path_is_relative_to_root"
       ]
     }
   },
