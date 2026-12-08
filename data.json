@@ -510,6 +510,15 @@
         5901
       ],
       "reported_by": "Zeor-Xain"
+    },
+    {
+      "id": "5929",
+      "title": "JS/TS: a variable from an enclosing function is linked to an unrelated same-named function in another file (`indirect_call`)",
+      "issue": 5929,
+      "prs": [
+        5935
+      ],
+      "reported_by": "manoj-bandara"
     }
   ],
   "prs": {
@@ -3408,6 +3417,91 @@
         "test_real_rg_hit_under_a_colon_subdirectory_of_the_root",
         "test_real_rg_keeps_colon_digits_in_the_matched_text",
         "test_real_rg_plain_project_path_is_relative_to_root"
+      ]
+    },
+    "5935": {
+      "summary": "A JS/TS function nested inside another now knows the outer function's variables, so passing one of them no longer links to a same-named function in another file.",
+      "why": "In a nested function `inner()`, `submit({ requestId })` used the const `requestId` from the enclosing `run()`. Graphify linked it as an indirect_call to an unrelated `requestId()` in a file that was never imported, and it showed up under Surprising Connections. Bisect points at b401e8c2 (#2653): it gave nested functions their own scope, but only their own locals.",
+      "what": "When a named nested function is registered, its locals now include the params, vars and block consts of every enclosing function, using the helper #5217 added for closures. A name bound in an outer function stays local and never resolves to another file. The AST cache schema goes from 65 to 66 so cached JS/TS files re-extract.",
+      "helps": "JS/TS users with nested functions, React components and test closures. In the reporter's 800-file monorepo, 15 of 18 unimported cross-file indirect_call edges were false links of this kind.",
+      "diagram": "flowchart LR\n  subgraph Before\n    B1[\"inner() reads requestId\"] --> B2[\"locals of inner: none\"] --> B3[\"free name\"] --> B4[\"indirect_call to b/spec.ts requestId()\"]\n  end\n  subgraph After\n    A1[\"inner() reads requestId\"] --> A2[\"locals: inner + run's const requestId\"] --> A3[\"local value, no edge\"]\n  end",
+      "before": "[('a_job_run_inner', 'b_spec_requestid', 'indirect_call')]",
+      "after": "[]",
+      "limits": [
+        "A free name that no scope binds and the file never imports still links across files (the issue's cause 2). Gating that on import evidence would also drop real re-export edges, so it was left as a separate question.",
+        "Module-level bindings are not added; the helper stops at the program node, as it does for closures.",
+        "On a generated corpus heavy with nested functions, the new lookup took about 4.2% of extraction time."
+      ],
+      "tests": [
+        "test_enclosing_binding_is_not_linked_to_another_files_function",
+        "test_flat_function_local_still_has_no_edge",
+        "test_imported_function_passed_from_nested_function_keeps_its_edge",
+        "test_sibling_functions_const_does_not_hide_the_import"
+      ],
+      "cases": [
+        {
+          "case": "{ requestId }, const of run (the issue)",
+          "correct": "no edge",
+          "before": "edge to b/spec",
+          "after": "none",
+          "covered_by": "test_enclosing_binding_is_not_linked_to_another_files_function"
+        },
+        {
+          "case": "param of run",
+          "correct": "no edge",
+          "before": "edge",
+          "after": "none",
+          "covered_by": "test_enclosing_binding_is_not_linked_to_another_files_function"
+        },
+        {
+          "case": "var of run",
+          "correct": "no edge",
+          "before": "edge",
+          "after": "none",
+          "covered_by": "test_enclosing_binding_is_not_linked_to_another_files_function"
+        },
+        {
+          "case": "const in a block of run",
+          "correct": "no edge",
+          "before": "edge",
+          "after": "none",
+          "covered_by": "test_enclosing_binding_is_not_linked_to_another_files_function"
+        },
+        {
+          "case": "const two functions out",
+          "correct": "no edge",
+          "before": "edge",
+          "after": "none",
+          "covered_by": "test_enclosing_binding_is_not_linked_to_another_files_function"
+        },
+        {
+          "case": "local const shadowing an import",
+          "correct": "no edge",
+          "before": "edge to the import",
+          "after": "none",
+          "covered_by": "test_enclosing_binding_is_not_linked_to_another_files_function"
+        },
+        {
+          "case": "flat(): same code, not nested",
+          "correct": "no edge",
+          "before": "none",
+          "after": "none",
+          "covered_by": "test_flat_function_local_still_has_no_edge"
+        },
+        {
+          "case": "imported requestId used in inner",
+          "correct": "indirect_call",
+          "before": "indirect_call",
+          "after": "indirect_call",
+          "covered_by": "test_imported_function_passed_from_nested_function_keeps_its_edge"
+        },
+        {
+          "case": "sibling function's const, import used in inner",
+          "correct": "indirect_call",
+          "before": "indirect_call",
+          "after": "indirect_call",
+          "covered_by": "test_sibling_functions_const_does_not_hide_the_import"
+        }
       ]
     }
   },
