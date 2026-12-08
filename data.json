@@ -500,6 +500,15 @@
         5874
       ],
       "reported_by": "sub4biz"
+    },
+    {
+      "id": "5899",
+      "title": "Docs: `uv tool install graphifyy` fails in a plain uv container (uv picks Python 3.15) — suggest documenting `--python`",
+      "issue": 5899,
+      "prs": [
+        5901
+      ],
+      "reported_by": "Zeor-Xain"
     }
   ],
   "prs": {
@@ -3335,6 +3344,48 @@
           "before": "ok",
           "after": "ok",
           "covered_by": "test_real_rg_plain_project_path_is_relative_to_root"
+        }
+      ]
+    },
+    "5901": {
+      "summary": "The README's uv install commands now say --python 3.14, so a fresh install no longer fails on a machine with no Python of its own.",
+      "why": "In a container with no Python, uv tool install graphifyy downloads the newest Python, 3.15, before it reads Graphify's limit of <3.15. Its resolver then ignores that limit. tree-sitter 0.25.2 has no wheel for 3.15, so uv tries to compile it and fails because there is no C compiler.",
+      "what": "Every uv tool install command for graphifyy, in README.md and the 31 translated READMEs, now has --python 3.14. That is the newest Python Graphify allows, and tree-sitter 0.25.2 ships a wheel for it. One sentence under Install methods says why the flag is there. A test checks that every such command keeps the flag.",
+      "helps": "Anyone who copies the README into a slim container or a fresh machine with no system Python. The install now uses a prebuilt wheel instead of stopping at a missing cc.",
+      "diagram": "flowchart LR\n  subgraph Before\n    B1[\"uv tool install graphifyy\"] --> B2[\"no Python: download newest, 3.15\"] --> B3[\"<3.15 limit ignored\"] --> B4[\"tree-sitter 0.25.2: no cp315 wheel\"] --> B5[\"compile, no cc: fails\"]\n  end\n  subgraph After\n    A1[\"uv tool install --python 3.14 graphifyy\"] --> A2[\"Python 3.14\"] --> A3[\"tree-sitter 0.25.2 wheel\"] --> A4[\"installed\"]\n  end",
+      "before": "$ uv tool install graphifyy\nerror: Failed to build `tree-sitter==0.25.2`\nerror: [Errno 2] No such file or directory: 'cc'",
+      "after": "$ uv tool install --python 3.14 graphifyy\n + graphifyy==0.9.127\n + tree-sitter==0.25.2\nInstalled 2 executables: graphify, graphify-mcp",
+      "limits": [
+        "The flag has to change when the tree-sitter pin moves to a version with wheels for newer Pythons.",
+        "Widening the pin to tree-sitter 0.27 (which has 3.15 wheels) was not taken: it adds 23 test failures (22 Swift, 1 C# cache test). That migration is a separate change.",
+        "pipx and pip lines are unchanged; they use the Python they run under.",
+        "The explanatory sentence is in README.md only, not in the translations."
+      ],
+      "tests": [
+        "test_readme_documents_uv_install",
+        "test_every_uv_install_pins_a_supported_python"
+      ],
+      "cases": [
+        {
+          "case": "uv tool install graphifyy, uv image, no Python",
+          "correct": "installs",
+          "before": "fails: tree-sitter build, no cc",
+          "after": "README now says --python 3.14",
+          "covered_by": "test_every_uv_install_pins_a_supported_python"
+        },
+        {
+          "case": "uv tool install --python 3.14 graphifyy, same image",
+          "correct": "installs",
+          "before": "installs",
+          "after": "installs, graphify runs",
+          "covered_by": "manual run in ghcr.io/astral-sh/uv:0.13.10-trixie-slim"
+        },
+        {
+          "case": "README and 31 translations",
+          "correct": "every uv install has --python 3.14",
+          "before": "32 files fail",
+          "after": "33 tests pass",
+          "covered_by": "test_every_uv_install_pins_a_supported_python"
         }
       ]
     }
