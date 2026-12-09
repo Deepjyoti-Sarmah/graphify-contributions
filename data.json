@@ -3698,6 +3698,11 @@
           "url": "https://github.com/Graphify-Labs/graphify/pull/2947#issuecomment-7552890896"
         }
       ]
+    },
+    {
+      "title": "Why Graphify's test suite takes 9 minutes",
+      "summary": "On v8 the 11,811 tests take 563 s and keep under one of 12 cores busy, because the run mostly waits: on network installs into an empty uv cache, on 610 fresh python -m graphify starts, and on a pytest version that uv.lock pins below the release that fixed slow temp folders. My estimate is about 2 minutes with a newer pytest, a shared uv cache, in-process CLI calls and 6 shards.",
+      "writeup": "test-suite-notebook.html"
     }
   ],
   "proposals": [
