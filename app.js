@@ -715,6 +715,34 @@ function Issues({ items, prByNumber, onOpenPr }) {
     </ul>`;
 }
 
+/* ---------- studies ---------- */
+
+// A study measures an issue without a pull request of mine. It links to its long-form page and to
+// the comments it led to on other people's pull requests.
+function StudyItem({ study }) {
+  return html`
+    <li class="border-b border-line py-6">
+      <div class="flex flex-wrap items-center gap-2">
+        <a class="link font-mono text-[13.5px]" href=${ISSUE_URL(study.issue)} target="_blank" rel="noopener noreferrer">#${study.issue}</a>
+      </div>
+      <p class="mt-2 text-[18.5px] font-medium leading-snug tracking-[-0.01em] text-ink">${study.title}</p>
+      <p class="mt-1.5 max-w-[68ch] text-[16px] leading-relaxed text-muted"><${Rich} text=${study.summary} /></p>
+      <p class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
+        ${study.writeup ? html`<a class="link font-medium" href=${study.writeup}>Read the full study</a>` : null}
+        ${(study.comments || []).map((c) => html`
+          <${ExternalLink} key=${c.url} href=${c.url}>${`Comment on #${c.pr}`}</${ExternalLink}>`)}
+      </p>
+    </li>`;
+}
+
+function Studies({ items }) {
+  if (!items.length) return null;
+  return html`
+    <ul class="border-t border-line">
+      ${items.map((s) => html`<${StudyItem} key=${s.issue} study=${s} />`)}
+    </ul>`;
+}
+
 /* ---------- proposals ---------- */
 
 // Comments are GitHub Discussions in this page's own repo (category "Proposals"), one thread per
@@ -1156,6 +1184,15 @@ function App() {
           </p>
           ${content ? html`<${Issues} items=${issueRows} prByNumber=${prByNumber} onOpenPr=${openPr} />` : null}
         </section>
+
+        ${content && (content.studies || []).length ? html`
+        <section aria-labelledby="studies-heading" class="pt-24">
+          <h2 id="studies-heading" class="font-serif text-[2rem] font-medium leading-tight tracking-[-0.02em]">Studies</h2>
+          <p class="mb-8 mt-3 max-w-[60ch] text-[16.5px] leading-[1.7] text-muted">
+            Issues I measured without opening a pull request, because open pull requests already cover the causes. Each one links to the full write-up and to the comments I left on those pull requests.
+          </p>
+          <${Studies} items=${content.studies} />
+        </section>` : null}
 
         <section aria-labelledby="proposals-heading" class="pt-24">
           <h2 id="proposals-heading" class="font-serif text-[2rem] font-medium leading-tight tracking-[-0.02em]">Proposals</h2>
