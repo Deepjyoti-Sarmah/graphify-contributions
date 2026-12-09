@@ -3682,6 +3682,24 @@
       ]
     }
   ],
+  "studies": [
+    {
+      "issue": 5640,
+      "title": "Does Graphify reduce an agent's tokens? Measured on Ghost v5.130.0",
+      "summary": "For a unique name, graphify explain prints 2.46x more tokens than rg -w, the graph finds 11 of 16 callers, and explain takes 3.27 s, 54% of it building a search index used for one lookup. Open PRs #3271 and #2947 cover the two main causes, so I commented there instead of opening my own.",
+      "writeup": "token-cost-5640.html",
+      "comments": [
+        {
+          "pr": 3271,
+          "url": "https://github.com/Graphify-Labs/graphify/pull/3271#issuecomment-7552784789"
+        },
+        {
+          "pr": 2947,
+          "url": "https://github.com/Graphify-Labs/graphify/pull/2947#issuecomment-7552890896"
+        }
+      ]
+    }
+  ],
   "proposals": [
     {
       "id": "node-identity",
