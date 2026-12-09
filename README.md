@@ -38,8 +38,8 @@ There is no build step and no npm. The files are served as they are.
 - `proposals`: an array. The page shows "No proposals yet" when it is empty.
   - `id`, `title`, `problem`, `evidence` (text), `status` (shown as a tag), `plan` (list of steps), `size` (text), `risk` (`low`, `medium` or `high`), `related` (issue or PR numbers), `diagram` (optional, same Mermaid source string as for PRs; shown after the parts, same failure behaviour).
   - `parts` (optional): ordered sections rendered above the plan. Each has `label`, `md` (GitHub-flavoured Markdown, including tables), and optional `diagram` and `caption`.
-- `studies` (optional): an array in display order, for issues measured without a pull request of mine. The "Studies" section is hidden when it is missing or empty.
-  - `issue` (number), `title`, a plain `summary` of one or two sentences, and `writeup` (optional relative link to a long-form page, shown as "Read the full study").
+- `studies` (optional): an array in display order, for measurements without a pull request of mine. The "Studies" section is hidden when it is missing or empty.
+  - `issue` (optional number; leave it out for a study not tied to one issue), `title`, a plain `summary` of one or two sentences, and `writeup` (optional relative link to a long-form page, shown as "Read the full study").
   - `comments` (optional): `{ "pr": 3271, "url": "https://github.com/.../pull/3271#issuecomment-..." }` for each comment the study led to, shown as "Comment on #3271".
 
 Write only facts you can point to. The page shows the text as given.

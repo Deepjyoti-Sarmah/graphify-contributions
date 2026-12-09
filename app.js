@@ -717,15 +717,16 @@ function Issues({ items, prByNumber, onOpenPr }) {
 
 /* ---------- studies ---------- */
 
-// A study measures an issue without a pull request of mine. It links to its long-form page and to
+// A study is a measurement without a pull request of mine, for an issue or for the project as a whole. It links to its long-form page and to
 // the comments it led to on other people's pull requests.
 function StudyItem({ study }) {
   return html`
     <li class="border-b border-line py-6">
-      <div class="flex flex-wrap items-center gap-2">
+      ${study.issue ? html`
+      <div class="mb-2 flex flex-wrap items-center gap-2">
         <a class="link font-mono text-[13.5px]" href=${ISSUE_URL(study.issue)} target="_blank" rel="noopener noreferrer">#${study.issue}</a>
-      </div>
-      <p class="mt-2 text-[18.5px] font-medium leading-snug tracking-[-0.01em] text-ink">${study.title}</p>
+      </div>` : null}
+      <p class="text-[18.5px] font-medium leading-snug tracking-[-0.01em] text-ink">${study.title}</p>
       <p class="mt-1.5 max-w-[68ch] text-[16px] leading-relaxed text-muted"><${Rich} text=${study.summary} /></p>
       <p class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
         ${study.writeup ? html`<a class="link font-medium" href=${study.writeup}>Read the full study</a>` : null}
@@ -739,7 +740,7 @@ function Studies({ items }) {
   if (!items.length) return null;
   return html`
     <ul class="border-t border-line">
-      ${items.map((s) => html`<${StudyItem} key=${s.issue} study=${s} />`)}
+      ${items.map((s) => html`<${StudyItem} key=${s.writeup || s.issue} study=${s} />`)}
     </ul>`;
 }
 
@@ -1189,7 +1190,7 @@ function App() {
         <section aria-labelledby="studies-heading" class="pt-24">
           <h2 id="studies-heading" class="font-serif text-[2rem] font-medium leading-tight tracking-[-0.02em]">Studies</h2>
           <p class="mb-8 mt-3 max-w-[60ch] text-[16.5px] leading-[1.7] text-muted">
-            Issues I measured without opening a pull request, because open pull requests already cover the causes. Each one links to the full write-up and to the comments I left on those pull requests.
+            Things I measured without opening a pull request of my own: an issue whose causes open pull requests already cover, or the project's own test suite. Each one links to the full write-up and to any comments it led to.
           </p>
           <${Studies} items=${content.studies} />
         </section>` : null}
